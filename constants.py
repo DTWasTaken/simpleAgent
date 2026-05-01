@@ -1,1 +1,2 @@
 MODEL="gemini-2.5-flash"
+MAX_FILE_READ_CHARS=10000
