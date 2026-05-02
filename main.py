@@ -4,7 +4,7 @@ from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
-from constants import MODEL
+from constants import MODEL, MAX_API_CALLS
 from prompts import system_prompt
 from functions.call_function import available_functions, call_function
 
@@ -29,40 +29,64 @@ def main():
     parser.add_argument("--verbose", action="store_true", help="Enable verbose output")
     args = parser.parse_args()
 
-    # Setup and call agent API
+    # Setup API call
     client = genai.Client(api_key=api_key)
-    messages = [types.Content(role="user", parts=[types.Part(text=args.user_prompt)])]
-    response = generate_content(client, messages)
 
-    # Raise an error if usage_metadata is None
-    if not response.usage_metadata:
-        raise RuntimeError
+    messages = [
+        types.Content(
+            role="user",
+            parts=[
+                types.Part(
+                    text=args.user_prompt
+                    )
+            ]
+        )
+    ]
 
-    # Verbose output
-    if args.verbose:
-        prompt_token_count = response.usage_metadata.prompt_token_count
-        candidates_token_count = response.usage_metadata.candidates_token_count
-        print(f"User prompt: {args.user_prompt}")
-        print(f"Prompt tokens: {prompt_token_count}")
-        print(f"Response tokens: {candidates_token_count}")
+    for _ in range(MAX_API_CALLS):
+        response = generate_content(client, messages)
 
-    # Print response text
-    if response.function_calls:
-        called_function_responses = []
-        for function_call in response.function_calls:
-            function_call_result = call_function(function_call, args.verbose)
-            if not function_call_result.parts:
-                raise Exception("Something went wrong when the agent tried to call a function")
-            if not function_call_result.parts[0].function_response:
-                raise Exception("Something went wrong when the agent tried to call a function, function_response is None")
-            if not function_call_result.parts[0].function_response.response:
-                raise Exception("Something went wrong when the agent tried to call a function, response is None")
-            called_function_responses.append(function_call_result.parts[0])
+        if len(response.candidates) > 0:
+            for candidate in response.candidates:
+                messages.append(candidate)
 
-            if args.verbose:
-                print(f"-> {function_call_result.parts[0].function_response.response}")
-    else:
-        print(f"Response:\n{response.text}")
+        # Raise an error if usage_metadata is None
+        if not response.usage_metadata:
+            raise RuntimeError
+
+        # Verbose output
+        if args.verbose:
+            prompt_token_count = response.usage_metadata.prompt_token_count
+            candidates_token_count = response.usage_metadata.candidates_token_count
+            print(f"User prompt: {args.user_prompt}")
+            print(f"Prompt tokens: {prompt_token_count}")
+            print(f"Response tokens: {candidates_token_count}")
+
+        # Print response text
+        if response.function_calls:
+            called_function_responses = []
+            for function_call in response.function_calls:
+                function_call_result = call_function(function_call, args.verbose)
+                if not function_call_result.parts:
+                    raise Exception("Something went wrong when the agent tried to call a function")
+                if not function_call_result.parts[0].function_response:
+                    raise Exception("Something went wrong when the agent tried to call a function, function_response is None")
+                if not function_call_result.parts[0].function_response.response:
+                    raise Exception("Something went wrong when the agent tried to call a function, response is None")
+                called_function_responses.append(function_call_result.parts[0])
+
+                if args.verbose:
+                    print(f"-> {function_call_result.parts[0].function_response.response}")
+
+            messages.append(types.Content(role="user", parts=called_function_responses))
+            continue
+
+        else:
+            print(f"Response:\n{response.text}")
+            break
+
+        print(f"Agent reached maximum amount of allowed calls ({MAX_API_CALLS})")
+        exit(1)
 
 if __name__ == "__main__":
     main()
