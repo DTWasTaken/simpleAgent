@@ -5,13 +5,22 @@ from google import genai
 from google.genai import types
 
 from constants import MODEL
+from prompts import system_prompt
+from call_function import available_functions
 
 # access API key
 load_dotenv()
 api_key = os.environ.get("GEMINI_API_KEY")
 
 def generate_content(client, messages):
-    return client.models.generate_content(model=MODEL, contents=messages)
+    return client.models.generate_content(
+        model=MODEL,
+        contents=messages,
+        config=types.GenerateContentConfig(system_instruction=system_prompt,
+                                           temperature=0,
+                                           tools=[available_functions]
+                                           ),
+        )
 
 def main():
     # Setup argpase
@@ -38,7 +47,11 @@ def main():
         print(f"Response tokens: {candidates_token_count}")
 
     # Print response text
-    print(f"Response:\n{response.text}")
+    if response.function_calls:
+        for function_call in response.function_calls:
+            print(f"Calling function: {function_call.name}({function_call.args})")
+    else:
+        print(f"Response:\n{response.text}")
 
 if __name__ == "__main__":
     main()
